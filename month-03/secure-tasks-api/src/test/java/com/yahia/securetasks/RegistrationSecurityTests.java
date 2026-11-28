@@ -64,6 +64,22 @@ class RegistrationSecurityTests {
                 .andExpect(header().doesNotExist(HttpHeaders.WWW_AUTHENTICATE));
     }
 
+    @ParameterizedTest(name = "{0} {1}")
+    @CsvSource({
+            "GET, /logout",
+            "POST, /logout",
+            "PUT, /logout",
+            "DELETE, /logout",
+            "GET, /login?logout"
+    })
+    void defaultLogoutIsDisabledAndFollowsTheProtectedEndpointPolicy(String method, String path)
+            throws Exception {
+        mockMvc.perform(request(HttpMethod.valueOf(method), path))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().doesNotExist(HttpHeaders.LOCATION))
+                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+    }
+
     @Test
     void httpBasicCredentialsAreNotAccepted() throws Exception {
         String credentials = Base64.getEncoder().encodeToString("user:demo-password".getBytes());

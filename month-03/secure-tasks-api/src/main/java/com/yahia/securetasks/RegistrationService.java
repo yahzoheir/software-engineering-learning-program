@@ -1,6 +1,5 @@
 package com.yahia.securetasks;
 
-import java.util.Locale;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -21,7 +20,7 @@ public class RegistrationService {
     }
 
     public RegistrationResponse register(RegistrationRequest request) {
-        String username = request.username().toLowerCase(Locale.ROOT);
+        String username = Usernames.normalize(request.username());
 
         // Fast, friendly path. Not a guarantee: a concurrent request can pass this check too.
         if (userRepository.existsByUsername(username)) {
