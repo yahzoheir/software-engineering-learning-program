@@ -85,6 +85,12 @@ async function parseJsonSafely(response) {
   }
 }
 
+/** Reports a failed response's problem detail into the given result container. */
+async function reportFailure(response, container) {
+  const problem = await parseJsonSafely(response);
+  showMessage(container, describeProblem(response.status, problem), true);
+}
+
 function showLoggedOutView() {
   authSection.hidden = false;
   sessionSection.hidden = true;
@@ -125,8 +131,7 @@ function renderTasks(tasks) {
 async function loadTasks() {
   const response = await apiFetch("/tasks");
   if (!response.ok) {
-    const problem = await parseJsonSafely(response);
-    showMessage(taskListResult, describeProblem(response.status, problem), true);
+    await reportFailure(response, taskListResult);
     return;
   }
   const tasks = await response.json();
@@ -137,8 +142,7 @@ async function loadTasks() {
 async function loadCurrentUser(usernameForDisplay) {
   const response = await apiFetch("/users/me");
   if (!response.ok) {
-    const problem = await parseJsonSafely(response);
-    showMessage(sessionResult, describeProblem(response.status, problem), true);
+    await reportFailure(response, sessionResult);
     return false;
   }
   currentUser = await response.json();
@@ -161,8 +165,7 @@ registerForm.addEventListener("submit", async (event) => {
   });
 
   if (!response.ok) {
-    const problem = await parseJsonSafely(response);
-    showMessage(registerResult, describeProblem(response.status, problem), true);
+    await reportFailure(response, registerResult);
     return;
   }
 
@@ -183,8 +186,7 @@ loginForm.addEventListener("submit", async (event) => {
   });
 
   if (!response.ok) {
-    const problem = await parseJsonSafely(response);
-    showMessage(loginResult, describeProblem(response.status, problem), true);
+    await reportFailure(response, loginResult);
     return;
   }
 
@@ -222,8 +224,7 @@ createTaskForm.addEventListener("submit", async (event) => {
   });
 
   if (!response.ok) {
-    const problem = await parseJsonSafely(response);
-    showMessage(createTaskResult, describeProblem(response.status, problem), true);
+    await reportFailure(response, createTaskResult);
     return;
   }
 
@@ -237,9 +238,8 @@ refreshTasksButton.addEventListener("click", () => loadTasks());
 
 async function deleteTask(id) {
   const response = await apiFetch(`/tasks/${id}`, { method: "DELETE" });
-  if (!response.ok && response.status !== 204) {
-    const problem = await parseJsonSafely(response);
-    showMessage(taskListResult, describeProblem(response.status, problem), true);
+  if (!response.ok) {
+    await reportFailure(response, taskListResult);
     return;
   }
   await loadTasks();
