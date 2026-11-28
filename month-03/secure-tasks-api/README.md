@@ -173,6 +173,8 @@ mvn test
 
 Tests never touch the development database or the development signing key. They use a synthetic, public test-only key from `src/test/resources/config/application.properties`.
 
+`DemoStaticResourceSecurityTests` checks that only the three demo files are publicly reachable, only by `GET`, and that API endpoints are unaffected.
+
 ## Running locally
 
 All commands run from this directory. Spring Boot reads `.env` relative to the working directory.
@@ -262,3 +264,45 @@ Remove the container and delete all local data:
 ```sh
 docker compose down -v
 ```
+
+## Browser demonstration interface
+
+A minimal, same-origin HTML/CSS/JavaScript page for exploring the API's HTTP traffic, JWT
+bearer authentication and task ownership with the browser's own DevTools (Network and
+Application tabs). It is plain static markup served by Spring Boot: no frontend framework,
+build tool or extra dependency.
+
+With the application running (see "Running locally" above), open:
+
+```
+http://localhost:8080/demo/index.html
+```
+
+It supports registration, login, viewing the current identity (`GET /users/me`), creating,
+listing and deleting tasks, and a client-side logout, calling the same endpoints documented
+above through `fetch`.
+
+Token handling:
+
+- The access token is kept only in a JavaScript variable local to `app.js`. It is never
+  written to a cookie, `localStorage` or `sessionStorage`, so closing or reloading the page
+  discards it.
+- Every request to a protected endpoint attaches it explicitly as `Authorization: Bearer
+  <token>`. The page never relies on the browser attaching credentials on its own.
+- A 401 from a request that carried a token (expired, tampered, or the account was deleted)
+  clears the token and returns the page to the logged-out view.
+- "Log out" only discards the in-memory token; there is no server-side session to end.
+- The interface shows only a short, clearly truncated preview of the token, never the whole
+  value, and never writes it to the console.
+
+Output safety: task titles and server error messages are rendered with `textContent`, never
+parsed as HTML, so a task titled `<img src=x onerror=...>` is displayed as literal text.
+
+Static-resource security: `SecurityConfig` permits unauthenticated `GET` requests to exactly
+`/demo/index.html`, `/demo/app.js` and `/demo/styles.css`, nothing else under `/demo/`, and no
+other HTTP method on those files. Every API endpoint keeps its existing authentication and
+authorization rules; `DemoStaticResourceSecurityTests` checks both.
+
+This page is for manual exploration and has no automated UI test. It intentionally has no
+refresh tokens, cookie authentication, persistent token storage or task features beyond what
+the API already exposes.

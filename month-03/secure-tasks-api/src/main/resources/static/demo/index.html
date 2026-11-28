@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Secure Tasks API - Demo</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <h1>Secure Tasks API &mdash; Demo</h1>
+  <p class="subtitle">
+    A minimal, same-origin browser client for inspecting HTTP requests, JWT bearer
+    authentication and resource ownership with the browser's own DevTools. The access
+    token lives only in a JavaScript variable for this page's lifetime: it is never
+    written to a cookie, <code>localStorage</code> or <code>sessionStorage</code>.
+  </p>
+</header>
+
+<main>
+  <section id="auth-section">
+    <div class="panel">
+      <h2>Register</h2>
+      <form id="register-form">
+        <label>
+          Username
+          <input type="text" id="register-username" autocomplete="username" required>
+        </label>
+        <label>
+          Password
+          <input type="password" id="register-password" autocomplete="new-password" required>
+        </label>
+        <button type="submit">Register</button>
+      </form>
+      <div class="result" id="register-result"></div>
+    </div>
+
+    <div class="panel">
+      <h2>Log in</h2>
+      <form id="login-form">
+        <label>
+          Username
+          <input type="text" id="login-username" autocomplete="username" required>
+        </label>
+        <label>
+          Password
+          <input type="password" id="login-password" autocomplete="current-password" required>
+        </label>
+        <button type="submit">Log in</button>
+      </form>
+      <div class="result" id="login-result"></div>
+    </div>
+  </section>
+
+  <section id="session-section" hidden>
+    <div class="panel">
+      <h2>Current session</h2>
+      <p>Signed in as <strong id="current-username">-</strong> (<span id="current-role">-</span>, id <span id="current-id">-</span>)</p>
+      <p class="token-preview">Access token in memory: <code id="token-preview">-</code></p>
+      <button type="button" id="refresh-me-button">Refresh from /users/me</button>
+      <button type="button" id="logout-button">Log out</button>
+      <div class="result" id="session-result"></div>
+    </div>
+
+    <div class="panel">
+      <h2>Create task</h2>
+      <form id="create-task-form">
+        <label>
+          Title
+          <input type="text" id="task-title" maxlength="200" required>
+        </label>
+        <button type="submit">Create task</button>
+      </form>
+      <div class="result" id="create-task-result"></div>
+    </div>
+
+    <div class="panel">
+      <h2>Your tasks</h2>
+      <button type="button" id="refresh-tasks-button">Refresh list</button>
+      <ul id="task-list"></ul>
+      <div class="result" id="task-list-result"></div>
+    </div>
+  </section>
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>

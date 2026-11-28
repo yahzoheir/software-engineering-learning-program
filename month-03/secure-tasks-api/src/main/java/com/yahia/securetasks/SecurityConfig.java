@@ -76,6 +76,12 @@ public class SecurityConfig {
                 .authorizeHttpRequests(authorize -> authorize
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.POST, "/auth/register", "/auth/login").permitAll()
+                        // The static demonstration page (Phase 5): exactly the three files it
+                        // ships, nothing else under /demo/, and GET only. It calls the API
+                        // endpoints above like any other same-origin client; nothing here
+                        // changes how those endpoints are authenticated or authorized.
+                        .requestMatchers(HttpMethod.GET, "/demo/index.html", "/demo/app.js", "/demo/styles.css")
+                        .permitAll()
                         .anyRequest().authenticated());
         return http.build();
     }

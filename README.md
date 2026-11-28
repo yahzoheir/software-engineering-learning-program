@@ -32,6 +32,10 @@ Each month is organized separately so the work can be reviewed and navigated eas
 - [Design Notes](./month-02/book-store-api/docs/design.md)
 - [Testing Reports](./month-02/book-store-api/docs/testing.md)
 
+### Month 3: Secure Tasks API
+
+- [README](./month-03/secure-tasks-api/README.md)
+
 ---
 
 ## Month 1 - OOP, System Design, and Databases
@@ -130,6 +134,44 @@ This project currently includes:
 
 ---
 
+## Month 3: Spring Security, JWT Authentication, and API Hardening
+
+For Month 3, I'm building a Spring Boot REST API (a Secure Tasks API) that goes deeper into how authentication, authorization, and web security actually work underneath a framework, rather than treating them as configuration to copy.
+
+The focus of this work is applying concepts such as:
+
+- password hashing with BCrypt, never storing or logging plaintext passwords
+- issuing and validating JWT access tokens (HS256, claims, expiry)
+- Spring Security's filter chain, authentication managers, and resource-server support
+- stateless, session-free authentication
+- resource ownership enforcement at the repository and service layers
+- PostgreSQL with Flyway-managed schema migrations
+- integration testing against a real database with Testcontainers
+- not leaking secrets through logging or error responses
+
+---
+
+## Secure Tasks API
+
+[Open Secure Tasks API](./month-03/secure-tasks-api/README.md)
+
+A Spring Boot (Java 21, Maven, PostgreSQL) learning project for JWT authentication, authorization, password hashing, and Spring Security internals.
+
+This project currently includes:
+
+- `POST /auth/register` and `POST /auth/login`, with BCrypt-hashed passwords and case-insensitive, validated usernames
+- HS256-signed JWT access tokens (15-minute lifetime) carrying the user ID and role, validated through Spring Security's OAuth2 resource-server support
+- `GET /users/me` returning the authenticated identity straight from the validated token, with no database lookup
+- `POST /tasks`, `GET /tasks`, `GET /tasks/{id}`, and `DELETE /tasks/{id}`, scoped to the caller's own tasks at the repository query level so ownership cannot be bypassed
+- a hardened Spring Security filter chain: no sessions, no CSRF surface, no DPoP, and a pinned filter list checked by a dedicated test
+- careful handling of logging and error responses so passwords, hashes, signing keys, and tokens are never exposed
+- PostgreSQL with Flyway migrations, run locally through Docker Compose and in tests through Testcontainers
+- a minimal same-origin browser demo (`/demo/index.html`) for inspecting the API's HTTP traffic, JWT bearer authentication, and task ownership with the browser's own DevTools; the access token lives only in memory and is never written to a cookie or persistent storage
+- 360+ tests, including dedicated security, ownership, and logging-safety suites
+- a README documenting current behavior, the security filter chain, and known limitations
+
+---
+
 ## Repository Structure
 
 ```text
@@ -151,45 +193,80 @@ software-engineering-learning-program/
 │       │
 │       └── src/
 │
-└── month-02/
-    ├── book-store-api/
-    │   ├── README.md
-    │   ├── pom.xml
-    │   ├── docs/
-    │   │   ├── design.md
-    │   │   └── testing.md
-    │   │
-    │   └── src/
-    │       ├── main/java/com/yahia/bookstore/
-    │       │   ├── Book.java
-    │       │   ├── BookController.java
-    │       │   ├── BookRepository.java
-    │       │   ├── BookRequest.java
-    │       │   ├── BookService.java
-    │       │   └── BookStoreApplication.java
-    │       └── test/java/com/yahia/bookstore/
-    │           ├── BookCollectionTest.java
-    │           ├── BookDeletionTest.java
-    │           └── BookReplacementTest.java
-    │
-    └── movie-rental-system/
+├── month-02/
+│   ├── book-store-api/
+│   │   ├── README.md
+│   │   ├── pom.xml
+│   │   ├── docs/
+│   │   │   ├── design.md
+│   │   │   └── testing.md
+│   │   │
+│   │   └── src/
+│   │       ├── main/java/com/yahia/bookstore/
+│   │       │   ├── Book.java
+│   │       │   ├── BookController.java
+│   │       │   ├── BookRepository.java
+│   │       │   ├── BookRequest.java
+│   │       │   ├── BookService.java
+│   │       │   └── BookStoreApplication.java
+│   │       └── test/java/com/yahia/bookstore/
+│   │           ├── BookCollectionTest.java
+│   │           ├── BookDeletionTest.java
+│   │           └── BookReplacementTest.java
+│   │
+│   └── movie-rental-system/
+│       ├── README.md
+│       ├── pom.xml
+│       ├── docs/
+│       │   ├── requirements.md
+│       │   ├── design.md
+│       │   └── testing.md
+│       │
+│       └── src/
+│           ├── main/java/
+│           │   ├── Movie.java
+│           │   ├── Customer.java
+│           │   ├── Rental.java
+│           │   └── RentalService.java
+│           └── test/java/
+│               ├── MovieTest.java
+│               ├── CustomerTest.java
+│               ├── RentalTest.java
+│               ├── RentalServiceTest.java
+│               └── RentalWorkflowIntegrationTest.java
+│
+└── month-03/
+    └── secure-tasks-api/
         ├── README.md
         ├── pom.xml
-        ├── docs/
-        │   ├── requirements.md
-        │   ├── design.md
-        │   └── testing.md
-        │
+        ├── compose.yaml
+        ├── .env.example
         └── src/
-            ├── main/java/
-            │   ├── Movie.java
-            │   ├── Customer.java
-            │   ├── Rental.java
-            │   └── RentalService.java
-            └── test/java/
-                ├── MovieTest.java
-                ├── CustomerTest.java
-                ├── RentalTest.java
-                ├── RentalServiceTest.java
-                └── RentalWorkflowIntegrationTest.java
+            ├── main/java/com/yahia/securetasks/
+            │   ├── SecurityConfig.java
+            │   ├── AuthController.java
+            │   ├── UserController.java
+            │   ├── TaskController.java
+            │   ├── JwtTokenService.java
+            │   ├── JwtConfig.java
+            │   ├── TaskService.java
+            │   ├── TaskRepository.java
+            │   └── ... (registration, login, DTOs, exception handling)
+            │
+            ├── main/resources/
+            │   ├── application.properties
+            │   ├── db/migration/
+            │   │   ├── V1__create_users_table.sql
+            │   │   └── V2__create_tasks_table.sql
+            │   └── static/demo/
+            │       ├── index.html
+            │       ├── app.js
+            │       └── styles.css
+            │
+            └── test/java/com/yahia/securetasks/
+                ├── SecurityFilterChainTests.java
+                ├── DemoStaticResourceSecurityTests.java
+                ├── TaskOwnershipTests.java
+                ├── JwtAuthenticationTests.java
+                └── ... (registration, login, logging-safety, and server tests)
 ```
