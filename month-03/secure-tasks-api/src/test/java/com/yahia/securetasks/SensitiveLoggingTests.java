@@ -114,11 +114,21 @@ class SensitiveLoggingTests {
         send("/auth/login", json("nobody", password), status().isUnauthorized());
         String response = send("/auth/login", json("alice", password), status().isOk());
         String token = MAPPER.readTree(response).get("accessToken").asText();
-        mockMvc.perform(get("/tasks").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+        String signature = token.substring(token.lastIndexOf('.') + 1);
+        String tampered = token.substring(0, token.lastIndexOf('.') + 1) + (signature.startsWith("A") ? "B" : "A")
+                + signature.substring(1);
+
+        // Bearer authentication: accepted, rejected for a bad signature, and rejected as malformed.
+        mockMvc.perform(get("/users/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/users/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + tampered))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/users/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + MARKER + "-token"))
                 .andExpect(status().isUnauthorized());
 
         secrets.add(token);
-        secrets.add(token.substring(token.lastIndexOf('.') + 1));
+        secrets.add(signature);
+        secrets.add(tampered);
         secrets.add(userRepository.findByUsername("alice").orElseThrow().getPasswordHash());
 
         // Guards against a vacuous pass: verbose output really was being captured, and the

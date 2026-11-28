@@ -4,24 +4,42 @@ import jakarta.servlet.DispatcherType;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationProvider;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthenticationEntryPoint;
+import org.springframework.security.oauth2.server.resource.web.access.BearerTokenAccessDeniedHandler;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 
+/**
+ * Two authentication mechanisms, each with its own AuthenticationManager and no fallback
+ * between them:
+ * <ul>
+ *   <li>Login: the {@code authenticationManager} bean (DaoAuthenticationProvider, BCrypt),
+ *       called directly by LoginService for POST /auth/login. It is not part of the filter chain.</li>
+ *   <li>Bearer tokens: a ProviderManager holding only JwtAuthenticationProvider, used by
+ *       BearerTokenAuthenticationFilter. It has no parent, so a rejected token is never
+ *       retried against the password provider, and it never loads an account or checks a password.</li>
+ * </ul>
+ */
 @Configuration
 public class SecurityConfig {
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    SecurityFilterChain securityFilterChain(HttpSecurity http, JwtDecoder jwtDecoder) throws Exception {
+        AuthenticationManager bearerTokenAuthenticationManager = bearerTokenAuthenticationManager(jwtDecoder);
+        // 401 with "WWW-Authenticate: Bearer" (plus error="invalid_token" when a token was
+        // rejected), and 403 with error="insufficient_scope" once role-based rules exist.
+        BearerTokenAuthenticationEntryPoint entryPoint = new BearerTokenAuthenticationEntryPoint();
+        BearerTokenAccessDeniedHandler accessDeniedHandler = new BearerTokenAccessDeniedHandler();
         http
                 // CSRF protection is disabled because the browser never sends credentials on its own:
                 // - no session or authentication cookie is ever issued (stateless, no form login),
@@ -37,14 +55,36 @@ public class SecurityConfig {
                 // There is no server-side session to end. Without this, the default LogoutFilter
                 // answers /logout with a redirect before the authorization rules run.
                 .logout(AbstractHttpConfigurer::disable)
+                // The chain's only AuthenticationManager. Without this, HttpSecurity would build a
+                // local one whose parent is the global (login) manager.
+                .authenticationManager(bearerTokenAuthenticationManager)
+                // Tokens are read from the Authorization header only (the default): access_token
+                // query and form parameters are ignored. A bearer token is authenticated on every
+                // request where one is sent, including the public endpoints below, so an invalid
+                // token is rejected with 401 even on POST /auth/login and POST /auth/register.
+                .oauth2ResourceServer(oauth2 -> oauth2
+                        .authenticationEntryPoint(entryPoint)
+                        .accessDeniedHandler(accessDeniedHandler)
+                        .jwt(jwt -> jwt.authenticationManager(bearerTokenAuthenticationManager)))
+                // DPoP is not supported. Spring Security 6.5 still adds its DPoP filter, which can
+                // return 500 for a malformed request, so DPoP requests are answered here first.
+                .addFilterBefore(new RejectDPoPRequestFilter(entryPoint), BearerTokenAuthenticationFilter.class)
+                // Also used when no token was sent at all.
                 .exceptionHandling(exceptions -> exceptions
-                        .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
-                // No bearer-token authentication filter yet (Phase 3): every protected request is 401.
+                        .authenticationEntryPoint(entryPoint)
+                        .accessDeniedHandler(accessDeniedHandler))
                 .authorizeHttpRequests(authorize -> authorize
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.POST, "/auth/register", "/auth/login").permitAll()
                         .anyRequest().authenticated());
         return http.build();
+    }
+
+    /** Deliberately not a bean: a second AuthenticationManager bean would make injection ambiguous. */
+    static AuthenticationManager bearerTokenAuthenticationManager(JwtDecoder jwtDecoder) {
+        JwtAuthenticationProvider provider = new JwtAuthenticationProvider(jwtDecoder);
+        provider.setJwtAuthenticationConverter(JwtConfig.jwtAuthenticationConverter());
+        return new ProviderManager(provider);
     }
 
     @Bean
@@ -57,11 +97,13 @@ public class SecurityConfig {
      * password with the BCrypt encoder, reports unknown accounts as bad credentials, and spends
      * a comparable BCrypt check on unknown accounts to reduce the timing difference.
      * ProviderManager erases credentials from the result after a successful authentication.
+     *
+     * <p>Because this bean exists and no UserDetailsService bean does, Spring Security's global
+     * AuthenticationManager resolves to this same instance instead of building a second one.
      */
     @Bean
-    AuthenticationManager authenticationManager(UserDetailsService userDetailsService,
-            PasswordEncoder passwordEncoder) {
-        DaoAuthenticationProvider provider = new DaoAuthenticationProvider(userDetailsService);
+    AuthenticationManager authenticationManager(UserRepository userRepository, PasswordEncoder passwordEncoder) {
+        DaoAuthenticationProvider provider = new DaoAuthenticationProvider(new AccountUserDetailsService(userRepository));
         provider.setPasswordEncoder(passwordEncoder);
         return new ProviderManager(provider);
     }

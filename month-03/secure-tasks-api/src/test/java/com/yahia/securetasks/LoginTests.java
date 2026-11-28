@@ -203,12 +203,17 @@ class LoginTests {
         mockMvc.perform(get("/auth/login")).andExpect(status().isUnauthorized());
     }
 
+    /** Phase 3: issued tokens are accepted. Before, every protected request returned 401. */
     @Test
-    void issuedTokenIsNotYetAcceptedOnProtectedEndpoints() throws Exception {
+    void issuedTokenIsAcceptedOnProtectedEndpoints() throws Exception {
         String token = accessToken(login(json("alice", DEMO_PASSWORD)));
 
+        mockMvc.perform(get("/users/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(aliceId));
+        // Authenticated, but no such endpoint exists yet: 404 rather than the former 401.
         mockMvc.perform(get("/tasks").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isNotFound());
     }
 
     @Test

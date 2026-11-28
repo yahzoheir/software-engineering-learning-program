@@ -3,13 +3,16 @@ package com.yahia.securetasks;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
-import org.springframework.stereotype.Service;
 
 /**
  * Loads accounts from PostgreSQL for DaoAuthenticationProvider. Password verification is
  * left entirely to the provider and the configured BCrypt PasswordEncoder.
+ *
+ * <p>Deliberately not a Spring bean. Spring Security builds its own global
+ * AuthenticationManager from any single UserDetailsService bean, which would be a second,
+ * implicitly configured password-checking manager alongside the explicit one in
+ * {@link SecurityConfig}. Only the login AuthenticationManager creates and uses this class.
  */
-@Service
 public class AccountUserDetailsService implements UserDetailsService {
 
     private final UserRepository userRepository;

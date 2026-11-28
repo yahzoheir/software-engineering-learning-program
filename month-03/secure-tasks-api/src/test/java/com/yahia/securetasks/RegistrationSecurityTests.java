@@ -55,13 +55,15 @@ class RegistrationSecurityTests {
             "GET, /auth/register",
             "DELETE, /auth/register",
             "GET, /login",
-            "GET, /users/1"
+            "GET, /users/1",
+            "GET, /users/me"
     })
-    void unauthenticatedRequestToProtectedPathReturns401WithoutBasicChallenge(String method, String path)
+    void unauthenticatedRequestToProtectedPathReturns401WithBearerChallenge(String method, String path)
             throws Exception {
+        // Phase 3 replaced the bare 401 (no WWW-Authenticate) with the standard bearer challenge.
         mockMvc.perform(request(HttpMethod.valueOf(method), path))
                 .andExpect(status().isUnauthorized())
-                .andExpect(header().doesNotExist(HttpHeaders.WWW_AUTHENTICATE));
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"));
     }
 
     @ParameterizedTest(name = "{0} {1}")
@@ -85,6 +87,7 @@ class RegistrationSecurityTests {
         String credentials = Base64.getEncoder().encodeToString("user:demo-password".getBytes());
         mockMvc.perform(request(HttpMethod.GET, "/tasks")
                         .header(HttpHeaders.AUTHORIZATION, "Basic " + credentials))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"));
     }
 }
