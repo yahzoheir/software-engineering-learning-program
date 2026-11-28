@@ -1,0 +1,89 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+}
+
+body {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 1rem 1.5rem 3rem;
+  line-height: 1.5;
+}
+
+h1 {
+  font-size: 1.4rem;
+}
+
+.subtitle {
+  color: #555;
+}
+
+.panel {
+  border: 1px solid #999;
+  border-radius: 6px;
+  padding: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.panel h2 {
+  margin-top: 0;
+  font-size: 1.1rem;
+}
+
+form label {
+  display: block;
+  margin-bottom: 0.75rem;
+  font-weight: 600;
+}
+
+form input {
+  display: block;
+  width: 100%;
+  margin-top: 0.25rem;
+  padding: 0.4rem;
+  font: inherit;
+  box-sizing: border-box;
+}
+
+button {
+  padding: 0.4rem 0.9rem;
+  font: inherit;
+  cursor: pointer;
+  margin-right: 0.5rem;
+}
+
+.result {
+  margin-top: 0.75rem;
+  min-height: 1.2rem;
+}
+
+.result .error {
+  color: #b00020;
+  margin: 0;
+}
+
+.result .success {
+  color: #0a7a2f;
+  margin: 0;
+}
+
+.token-preview code {
+  font-size: 0.85rem;
+}
+
+#task-list {
+  list-style: none;
+  padding: 0;
+}
+
+#task-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid #ddd;
+}
+
+.task-title {
+  overflow-wrap: anywhere;
+}

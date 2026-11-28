@@ -28,3 +28,7 @@ replay_pid*
 
 # Maven build output
 target/
+
+# Private local study documents
+/Month_3_Master_Plan.md
+/Month_3_Progress_Tracker.md
