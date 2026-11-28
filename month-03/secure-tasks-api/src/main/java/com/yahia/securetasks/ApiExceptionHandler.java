@@ -6,8 +6,10 @@ import java.util.Map;
 import java.util.TreeMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.authentication.InternalAuthenticationServiceException;
 import org.springframework.security.core.AuthenticationException;
@@ -15,6 +17,7 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 /**
  * Error responses never echo submitted values: only field names and constraint messages
@@ -78,5 +81,38 @@ public class ApiExceptionHandler {
                 HttpStatus.INTERNAL_SERVER_ERROR, "Authentication could not be completed.");
         problem.setTitle("Internal error");
         return problem;
+    }
+
+    /** A path ID that is not a valid 64-bit integer. The rejected value is not echoed. */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    ProblemDetail handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.BAD_REQUEST, "Request path contains an invalid value.");
+        problem.setTitle("Invalid request");
+        return problem;
+    }
+
+    /** One response for a task that does not exist and a task owned by someone else. */
+    @ExceptionHandler(TaskNotFoundException.class)
+    ProblemDetail handleTaskNotFound(TaskNotFoundException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, "Task not found.");
+        problem.setTitle("Not found");
+        return problem;
+    }
+
+    /**
+     * The token was valid, but its account has been deleted since it was issued. Treated like a
+     * revoked token (RFC 6750 "invalid_token"): the client must authenticate again, which will
+     * fail for a deleted account. Only task creation can detect this, through the foreign key.
+     */
+    @ExceptionHandler(AccountNoLongerExistsException.class)
+    ResponseEntity<ProblemDetail> handleAccountNoLongerExists(AccountNoLongerExistsException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.UNAUTHORIZED, "The account for this access token no longer exists.");
+        problem.setTitle("Authentication failed");
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                .header(HttpHeaders.WWW_AUTHENTICATE,
+                        "Bearer error=\"invalid_token\", error_description=\"The account no longer exists\"")
+                .body(problem);
     }
 }

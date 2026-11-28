@@ -1,6 +1,7 @@
 package com.yahia.securetasks;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -124,6 +125,27 @@ class SensitiveLoggingTests {
         mockMvc.perform(get("/users/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + tampered))
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(get("/users/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + MARKER + "-token"))
+                .andExpect(status().isUnauthorized());
+
+        // Task endpoints with the same token: create, list, read, a 404, rejected input and delete.
+        String bearer = "Bearer " + token;
+        String created = mockMvc.perform(post("/tasks").header(HttpHeaders.AUTHORIZATION, bearer)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"logging check\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long taskId = MAPPER.readTree(created).get("id").asLong();
+        mockMvc.perform(get("/tasks").header(HttpHeaders.AUTHORIZATION, bearer)).andExpect(status().isOk());
+        mockMvc.perform(get("/tasks/" + taskId).header(HttpHeaders.AUTHORIZATION, bearer)).andExpect(status().isOk());
+        mockMvc.perform(get("/tasks/" + (taskId + 1000)).header(HttpHeaders.AUTHORIZATION, bearer))
+                .andExpect(status().isNotFound());
+        for (String body : List.of("{\"title\":\"\"}", "{\"title\":\"x\",\"ownerId\":1}", "{\"title\":")) {
+            mockMvc.perform(post("/tasks").header(HttpHeaders.AUTHORIZATION, bearer)
+                            .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest());
+        }
+        mockMvc.perform(delete("/tasks/" + taskId).header(HttpHeaders.AUTHORIZATION, bearer))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/tasks").header(HttpHeaders.AUTHORIZATION, "Bearer " + tampered))
                 .andExpect(status().isUnauthorized());
 
         secrets.add(token);

@@ -211,9 +211,10 @@ class LoginTests {
         mockMvc.perform(get("/users/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(aliceId));
-        // Authenticated, but no such endpoint exists yet: 404 rather than the former 401.
+        // Phase 4: /tasks now exists (it was 404 in Phase 3). Alice has no tasks yet.
         mockMvc.perform(get("/tasks").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isOk())
+                .andExpect(content().json("[]", true));
     }
 
     @Test

@@ -12,7 +12,66 @@ A Spring Boot learning project for JWT authentication, authorization, password h
 - A wrong password and an unknown username return the same 401 response. Malformed or invalid login requests, including usernames with control or other non-printable characters, return 400. Token responses carry `Cache-Control: no-store`.
 - Access tokens are HS256-signed JWTs valid for 15 minutes, with `sub` (database user ID), `iss` and `aud` (`secure-tasks-api`), `iat`, `exp` and `role`.
 - `GET /users/me` requires `Authorization: Bearer <accessToken>` and returns 200 with `{id, role}`, taken from the validated token. It does not query the database.
+- `POST /tasks`, `GET /tasks`, `GET /tasks/{id}` and `DELETE /tasks/{id}` manage the caller's own tasks. See "Tasks and ownership" below.
 - Every other endpoint requires a valid bearer token. Without one the response is 401 with `WWW-Authenticate: Bearer`. The API is stateless: it creates no sessions or cookies.
+
+## Tasks and ownership
+
+Every task belongs to exactly one user. All four endpoints require a bearer token, and the owner is always the token's `sub` claim.
+
+| Endpoint | Success | Notes |
+|---|---|---|
+| `POST /tasks` | 201, body `{id, title, createdAt}`, `Location: /tasks/{id}` (relative) | Body must be exactly `{"title": "..."}` |
+| `GET /tasks` | 200, JSON array of the caller's tasks ordered by `id`; `[]` when there are none | |
+| `GET /tasks/{id}` | 200, `{id, title, createdAt}` | 404 if missing or not the caller's |
+| `DELETE /tasks/{id}` | 204, empty body | 404 if missing or not the caller's |
+
+Validation:
+
+- `title` is required, not blank, at most 200 characters, and may not contain control or other non-printable characters (PostgreSQL cannot store NUL). Failures return 400 with the field name and constraint message, never the submitted value.
+- Any other field returns 400, including `ownerId`, `owner_id`, `owner`, `userId`, `role`, `id` and `createdAt` in any letter case. This comes from `spring.jackson.deserialization.fail-on-unknown-properties=true`, which already applied to registration and login.
+- A non-numeric or out-of-range path ID (`/tasks/abc`, `/tasks/1.5`, a value above 2^63-1) returns 400. A well-formed ID that matches nothing (`0`, `-1`, a deleted task) returns 404.
+
+### Ownership rules
+
+- The owner ID comes only from the validated JWT (`JwtAuthenticationToken.getName()`, the `sub` claim). Request bodies cannot carry an owner, and path IDs only ever name a task.
+- `TaskService` takes the owner ID as the first argument of every method. `TaskRepository` extends Spring Data's bare `Repository`, not `JpaRepository`, so the unscoped `findById`, `findAll`, `deleteById` and `delete` methods do not exist. Its only queries are:
+  - `findByOwnerIdOrderByIdAsc`: `SELECT ... FROM tasks WHERE owner_id = ? ORDER BY id`
+  - `findByIdAndOwnerId`: `SELECT ... FROM tasks WHERE id = ? AND owner_id = ?`
+  - `deleteByIdAndOwnerId`: one `DELETE FROM tasks WHERE id = ? AND owner_id = ?`, returning the row count. The ownership check and the deletion are the same statement, so there is no window between checking and deleting. Zero rows means 404.
+  - `saveAndFlush` for inserts, with `owner_id` set from the token.
+- A task that does not exist and a task owned by someone else get the same 404 body (`"detail": "Task not found."`) and headers. Only the echoed `instance` path differs, and only when the IDs differ.
+- The role is never consulted. `ADMIN` tokens are restricted to their own tasks exactly like `USER` tokens.
+- Transactions: `create` and `delete` run in a read-write transaction, `list` and `get` in a read-only one. Each makes a single SQL statement.
+
+### Schema
+
+`V2__create_tasks_table.sql` adds:
+
+```sql
+CREATE TABLE tasks (
+    id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    owner_id   BIGINT       NOT NULL,
+    title      VARCHAR(200) NOT NULL,
+    created_at TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    CONSTRAINT fk_tasks_owner FOREIGN KEY (owner_id) REFERENCES users (id) ON DELETE CASCADE,
+    CONSTRAINT ck_tasks_title_not_blank CHECK (btrim(title) <> '')
+);
+CREATE INDEX ix_tasks_owner_id_id ON tasks (owner_id, id);
+```
+
+- `ON DELETE CASCADE`: deleting an account deletes its tasks. A task is reachable only by its owner (no sharing, no administrative access), so a task without an owner would be unreachable data. `RESTRICT` would block account deletion while tasks exist, and `SET NULL` is impossible with a non-null `owner_id`.
+- `ix_tasks_owner_id_id` serves the list query (filter and order in one index scan) and the owner lookup the cascade performs. Single-task queries use the primary key.
+- `created_at` is set by the database and read back after the insert.
+- V1 is unchanged. Existing users are kept.
+
+### Tokens of deleted accounts
+
+Tokens are not checked against the database (see "Limitations"), so a token stays valid after its account is deleted. For tasks:
+
+- `POST /tasks` returns 401 with `WWW-Authenticate: Bearer error="invalid_token", error_description="The account no longer exists"`, the same treatment as a revoked token. Nothing is stored. The `fk_tasks_owner` foreign key rejects the insert, and `TaskService` maps that specific violation (SQLSTATE 23503 on that constraint) to the 401. There is no "does the account exist" pre-check, which would still race with a concurrent deletion.
+- `GET /tasks` returns `[]`, and `GET` or `DELETE /tasks/{id}` return 404. The queries are owner-scoped, so they simply find nothing.
+- User IDs are never reused (identity column), so an old token cannot reach a later account's tasks.
 
 ## Bearer token authentication
 
@@ -65,7 +124,10 @@ For a request to `GET /users/me`:
 
 - No revocation. A token stays valid until `exp` even if the account is deleted or its role changes. The role in `/users/me` is the role at login time.
 - No refresh tokens. Clients log in again after 15 minutes.
-- No role-based rules yet: `ROLE_USER` and `ROLE_ADMIN` reach the same endpoints.
+- No role-based rules: `ROLE_USER` and `ROLE_ADMIN` reach the same endpoints, and `ADMIN` has no extra access to tasks.
+- Task limitations: no updates, deadlines, priorities, categories, sharing or pagination. `GET /tasks` returns every task the caller owns in one response.
+- Jackson's default scalar coercion applies, so `{"title": 5}` is accepted and stored as `"5"`. It cannot affect ownership.
+- The rejected insert for a deleted account is logged by Hibernate's `SqlExceptionHelper` at WARN and ERROR, including the PostgreSQL detail line with the missing `owner_id`. It contains no title, token or credential.
 - Zero clock skew suits this single-server setup. Multiple servers with drifting clocks would need a small tolerance.
 
 ## Logging and secrets
@@ -82,7 +144,7 @@ It also sets `spring.mvc.log-resolved-exception=false`, because that option logs
 
 The cost is that these three loggers show no DEBUG or TRACE output. Their INFO, WARN and ERROR messages, and other loggers, are unaffected.
 
-`SensitiveLoggingTests` checks for submitted passwords, the stored hash, the signing key, and issued, tampered or malformed bearer tokens with each of these raised: `org.springframework.web` at DEBUG and TRACE, `org.springframework.security` at TRACE, `org.springframework` at TRACE and the root logger at DEBUG.
+`SensitiveLoggingTests` checks for submitted passwords, the stored hash, the signing key, and issued, tampered or malformed bearer tokens (sent to `/users/me` and to every task endpoint) with each of these raised: `org.springframework.web` at DEBUG and TRACE, `org.springframework.security` at TRACE, `org.springframework` at TRACE and the root logger at DEBUG.
 
 Limitations. This is not protection against every logging configuration:
 
@@ -106,6 +168,8 @@ From this directory:
 ```sh
 mvn test
 ```
+
+`TaskOwnershipTests` (MockMvc) covers ownership with two registered accounts and real issued tokens: isolation of lists, cross-user reads and deletes, identical 404s, rejected ownership fields, invalid input, `ADMIN` tokens and deleted accounts. `TaskServerTests` repeats only what needs a real server: 401s, the `Location` header as sent, byte-identical 404s and the deleted-account 401 (an escaping exception would be a real 500 there).
 
 Tests never touch the development database or the development signing key. They use a synthetic, public test-only key from `src/test/resources/config/application.properties`.
 
@@ -166,6 +230,26 @@ curl -i localhost:8080/users/me -H "Authorization: Bearer $TOKEN"
 ```
 
 Without the header, or with a changed token, the response is 401 with a `WWW-Authenticate: Bearer` challenge.
+
+Create, list, read and delete tasks with the same token:
+
+```sh
+curl -i -X POST localhost:8080/tasks -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"title":"Try the tasks API"}'
+```
+
+```sh
+curl -i localhost:8080/tasks -H "Authorization: Bearer $TOKEN"
+```
+
+```sh
+curl -i localhost:8080/tasks/1 -H "Authorization: Bearer $TOKEN"
+```
+
+```sh
+curl -i -X DELETE localhost:8080/tasks/1 -H "Authorization: Bearer $TOKEN"
+```
+
+Replace `1` with the `id` from the create response. Another account's token gets 404 for that ID.
 
 Stop the application with Ctrl+C, then stop PostgreSQL. Data is kept in the `secure-tasks-pgdata` volume:
 
